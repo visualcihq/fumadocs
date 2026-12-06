@@ -1,0 +1,36 @@
+name: VisualCI
+on: [push, pull_request]
+jobs:
+  screenshots:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0 # the docs pages show each file's last update from git
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm i --frozen-lockfile
+      - name: Build the docs site
+        run: pnpm turbo run build --filter=docs...
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      - name: Install Playwright
+        run: |
+          npm i --prefix "$RUNNER_TEMP/pw" playwright@1.64.1
+          "$RUNNER_TEMP/pw/node_modules/.bin/playwright" install --with-deps chromium
+      - name: Screenshot the docs pages
+        env:
+          PW_DIR: ${{ runner.temp }}/pw
+        run: |
+          (cd apps/docs && pnpm start -p 3000 > "$RUNNER_TEMP/next.log" 2>&1 &)
+          for i in $(seq 60); do curl -sf http://localhost:3000/sitemap.xml > /dev/null && break; sleep 2; done
+          node .github/visualci/shoot.mjs screenshots
+          ls screenshots | wc -l
+      - uses: DocSpring/visualci/clients/github-action@v0.2.33
+        with:
+          token: ${{ secrets.VISUALCI_TOKEN }}
+          upload: screenshots
